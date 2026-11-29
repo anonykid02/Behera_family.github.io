@@ -1,0 +1,2182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Event Expenditure Transparency Dashboard</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- SheetJS (xlsx.js) for Multi-Sheet Excel & CSV Import/Export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Chart.js for Interactive Visualizations -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Navigation & Transparency Banner -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <!-- Event Title & Live Status -->
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="p-2.5 bg-indigo-600 text-white rounded-xl shadow-sm shrink-0">
+            <i data-lucide="landmark" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 id="display-event-title" class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Event Expenditure Ledger
+              </h1>
+              <span id="live-sync-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                Live Public Ledger
+              </span>
+            </div>
+            <p id="display-event-subtitle" class="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Source: Event Expenditure.xlsx (Sheet1 Main Ledger + Sheet2 Vegetables Breakdown) • All figures in INR (₹)
+            </p>
+          </div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Contact Privacy Mask Toggle -->
+          <button id="privacy-toggle-btn" onclick="toggleContactPrivacy()" title="Mask or reveal vendor phone numbers for public privacy" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 transition cursor-pointer">
+            <i id="privacy-icon" data-lucide="eye" class="w-3.5 h-3.5 text-slate-500"></i>
+            <span id="privacy-label">Contacts: Visible</span>
+          </button>
+
+          <!-- Multi-Sheet Excel Export -->
+          <button onclick="exportToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 active:bg-slate-100 transition shadow-2xs cursor-pointer">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+            <span>Export .XLSX</span>
+          </button>
+
+          <!-- Mode Toggle Button -->
+          <div class="relative group">
+            <button id="toggle-mode-btn" onclick="handleModeToggle()" class="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition shadow-xs cursor-pointer bg-slate-900 text-white hover:bg-slate-800">
+              <i id="mode-icon" data-lucide="lock" class="w-4 h-4"></i>
+              <span id="mode-btn-text">Organizer / Upgrade Mode</span>
+            </button>
+            <div class="hidden group-hover:block absolute right-0 mt-1.5 w-52 p-2 rounded-xl bg-slate-800 text-white text-[11px] shadow-lg z-40 pointer-events-none">
+              Organizer PIN required to edit or upload new Excel files (Default PIN: <span class="font-mono font-bold text-emerald-300">1234</span>)
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Organizer / Upgrade Control Panel (Visible only when unlocked) -->
+  <section id="organizer-panel" class="hidden bg-indigo-950 text-white border-b border-indigo-800 transition-all">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-indigo-800/80">
+        <div class="flex items-center gap-2.5">
+          <span class="p-2 bg-indigo-500/20 border border-indigo-400/30 rounded-lg text-indigo-300">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </span>
+          <div>
+            <h2 class="text-base font-semibold text-white">Organizer Upgrade & Excel Sync Studio</h2>
+            <p class="text-xs text-indigo-300">Upload updated Excel sheets, add/edit rows in Sheet1 or Sheet2, or adjust event settings.</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openEventSettingsModal()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-indigo-900 hover:bg-indigo-800 text-indigo-100 border border-indigo-700 rounded-xl transition cursor-pointer">
+            <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+            Event Settings
+          </button>
+          <button onclick="openPinSettingsModal()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-indigo-900 hover:bg-indigo-800 text-indigo-100 border border-indigo-700 rounded-xl transition cursor-pointer">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+            Change PIN
+          </button>
+          <button onclick="openVegModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-teal-500 hover:bg-teal-400 text-slate-950 rounded-xl transition shadow-sm cursor-pointer">
+            <i data-lucide="salad" class="w-4 h-4"></i>
+            + Vegetable Item
+          </button>
+          <button onclick="openExpenseModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl transition shadow-sm cursor-pointer">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            + Main Expense
+          </button>
+        </div>
+      </div>
+
+      <!-- Drag & Drop Excel Upload Area -->
+      <div class="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4 items-center">
+        <div id="drop-zone" class="lg:col-span-2 border-2 border-dashed border-indigo-400/60 hover:border-emerald-400 bg-indigo-900/40 hover:bg-indigo-900/70 rounded-2xl p-4 sm:p-5 text-center transition cursor-pointer relative">
+          <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div class="p-3 bg-indigo-500/20 rounded-xl text-emerald-300">
+              <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+            </div>
+            <div class="text-center sm:text-left">
+              <p class="text-sm font-semibold text-white">
+                Drop an upgraded <code class="text-emerald-300">.xlsx</code> / <code class="text-emerald-300">.xls</code> / <code class="text-emerald-300">.csv</code> file here, or <span class="text-emerald-300 underline">browse</span>
+              </p>
+              <p class="text-xs text-indigo-300 mt-0.5">
+                Automatically detects multi-sheet workbooks (<span class="text-white font-medium">Sheet1</span> Main Ledger &amp; <span class="text-white font-medium">Sheet2</span> Vegetables Breakdown) to Replace or Merge!
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Restore Original Excel Data -->
+        <div class="bg-indigo-900/40 border border-indigo-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
+          <div class="text-xs text-indigo-200">
+            <span class="font-semibold text-white block mb-0.5">Original Excel Snapshot</span>
+            Restore the exact 12 main records &amp; 17 vegetable items from <span class="text-emerald-300 font-medium">Event Expenditure.xlsx</span>.
+          </div>
+          <button onclick="confirmResetOriginal()" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 rounded-xl transition cursor-pointer">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            Reset to Original Uploaded Excel
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Dashboard Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Sheet2 Vegetables Linkage Control Banner -->
+    <div class="bg-white rounded-2xl border border-slate-200/90 px-4 py-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-3">
+        <div class="p-2 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
+          <i data-lucide="link" class="w-4 h-4"></i>
+        </div>
+        <div class="text-xs sm:text-sm">
+          <span class="font-semibold text-slate-900">Sheet2 Vegetables Sub-Ledger Linkage:</span>
+          <span class="text-slate-600">
+            Row #11 (<em>Vegitables</em>) is currently
+            <strong id="linkage-status-text" class="text-emerald-700">Auto-Linked to Sheet2 (₹13,050 across 17 items)</strong>.
+          </span>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="toggle-veg-link-btn" onclick="toggleVegLinkage()" class="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition cursor-pointer bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100">
+          <i data-lucide="toggle-right" id="veg-link-icon" class="w-4 h-4 text-emerald-600"></i>
+          <span id="veg-link-btn-label">Linked: ₹13,050 (Switch to Raw ₹0)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Executive KPI Summary Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- 1. Total Estimated / Discussed -->
+      <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Estimated / Discussed</span>
+          <span class="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+            <i data-lucide="calculator" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div id="kpi-total-estimated" class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-3 tracking-tight">
+          ₹1,66,680
+        </div>
+        <p class="text-xs text-slate-500 mt-1.5">
+          Initial vendor quotes across <span id="kpi-row-count" class="font-semibold text-slate-700">12</span> heads
+        </p>
+      </div>
+
+      <!-- 2. Total Advance Paid -->
+      <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Advance Paid</span>
+          <span class="p-2 bg-sky-50 text-sky-600 rounded-xl">
+            <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div id="kpi-total-advance" class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-3 tracking-tight">
+          ₹52,350
+        </div>
+        <p id="kpi-advance-pct" class="text-xs text-sky-700 font-medium mt-1.5">
+          36.1% of final expenditure paid upfront
+        </p>
+      </div>
+
+      <!-- 3. Total Rest Amount -->
+      <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Rest Amount</span>
+          <span class="p-2 bg-amber-50 text-amber-600 rounded-xl">
+            <i data-lucide="wallet" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div id="kpi-total-rest" class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-3 tracking-tight">
+          ₹79,650
+        </div>
+        <p class="text-xs text-slate-500 mt-1.5">
+          Balance settlements + <span id="kpi-veg-subnote" class="font-semibold text-emerald-700">₹13,050 Sheet2 Veg</span>
+        </p>
+      </div>
+
+      <!-- 4. Total Final Payment & Variance -->
+      <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Final Payment</span>
+          <span class="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
+            <i data-lucide="indian-rupee" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <div id="kpi-total-final" class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-slate-900 mt-3 tracking-tight">
+          ₹1,45,050
+        </div>
+        <div class="flex items-center justify-between mt-1.5">
+          <span id="kpi-variance-badge" class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+            Saved ₹21,630 vs Est.
+          </span>
+          <span id="kpi-utilization-pct" class="text-xs font-mono font-semibold text-slate-500">87.0%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Charts Section -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- 1. Expenditure Share by Purpose (Doughnut Chart) -->
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs flex flex-col">
+        <div class="mb-3">
+          <h3 class="text-base font-bold text-slate-900">Expenditure Share by Purpose</h3>
+          <p class="text-xs text-slate-500">Proportion of Final Payment across event items</p>
+        </div>
+        <div class="relative flex-1 min-h-[260px] flex items-center justify-center">
+          <canvas id="purposeShareChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 2. Estimated vs Advance vs Final Payment (Grouped Bar Chart) -->
+      <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Estimated vs. Advance vs. Final Payment</h3>
+            <p class="text-xs text-slate-500">Item-by-item comparison of initial quote, advance, and final disbursement</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span class="inline-flex items-center gap-1.5 text-slate-600">
+              <span class="w-2.5 h-2.5 rounded-xs bg-slate-300"></span> Estimated
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-slate-600">
+              <span class="w-2.5 h-2.5 rounded-xs bg-sky-500"></span> Advance
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-slate-600">
+              <span class="w-2.5 h-2.5 rounded-xs bg-indigo-600"></span> Final Paid
+            </span>
+          </div>
+        </div>
+        <div class="relative flex-1 min-h-[260px]">
+          <canvas id="paymentComparisonChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 3. Vegetables & Fruits Sub-Ledger Horizontal Bar Chart -->
+      <div class="lg:col-span-12 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Sheet2: Vegetables &amp; Items Sub-Ledger Breakdown</h3>
+            <p class="text-xs text-slate-500">Sorted expenditure across all <span id="chart-veg-count">17</span> items from Sheet2 (Total: <span id="chart-veg-total" class="font-mono font-semibold text-emerald-700">₹13,050</span>)</p>
+          </div>
+          <button onclick="switchLedgerTab('sheet2')" class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition cursor-pointer">
+            <span>Inspect All 17 Items in Table</span>
+            <i data-lucide="arrow-down-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="relative h-[260px]">
+          <canvas id="vegetablesBarChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual-Tab Ledger Explorer -->
+    <section id="ledger-explorer-section" class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+      <!-- Tab Navigation Bar -->
+      <div class="bg-slate-50/80 border-b border-slate-200 px-4 sm:px-6 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2 overflow-x-auto">
+          <button id="tab-btn-sheet1" onclick="switchLedgerTab('sheet1')" class="px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-indigo-600 text-indigo-700 bg-white rounded-t-xl transition cursor-pointer whitespace-nowrap flex items-center gap-2">
+            <i data-lucide="table-properties" class="w-4 h-4"></i>
+            <span>Sheet1: Main Event Expenditure</span>
+            <span id="badge-count-sheet1" class="px-2 py-0.5 text-[11px] font-mono rounded-full bg-indigo-100 text-indigo-800">12</span>
+          </button>
+
+          <button id="tab-btn-sheet2" onclick="switchLedgerTab('sheet2')" class="px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-600 hover:text-slate-900 rounded-t-xl transition cursor-pointer whitespace-nowrap flex items-center gap-2">
+            <i data-lucide="salad" class="w-4 h-4 text-emerald-600"></i>
+            <span>Sheet2: Vegetables Breakdown</span>
+            <span id="badge-count-sheet2" class="px-2 py-0.5 text-[11px] font-mono rounded-full bg-emerald-100 text-emerald-800">17</span>
+          </button>
+        </div>
+
+        <div class="pb-2 sm:pb-0 text-xs text-slate-400">
+          <span id="last-updated-label">Synced with Event Expenditure.xlsx</span>
+        </div>
+      </div>
+
+      <!-- TAB 1 CONTENT: Main Event Expenditure (Sheet1) -->
+      <div id="tab-panel-sheet1">
+        <!-- Search & Filter Bar -->
+        <div class="p-4 sm:p-5 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
+          <div class="relative lg:col-span-5">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input
+              type="text"
+              id="s1-search"
+              oninput="renderSheet1Table()"
+              placeholder="Search purpose, vendor, contact, remark..."
+              class="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+            />
+          </div>
+
+          <div class="lg:col-span-3">
+            <select id="s1-mode-filter" onchange="renderSheet1Table()" class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
+              <option value="ALL">All Payment Modes</option>
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="UPI + Cash">UPI + Cash</option>
+              <option value="N/O">N/O / None</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-3">
+            <select id="s1-remark-filter" onchange="renderSheet1Table()" class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition cursor-pointer">
+              <option value="ALL">All Remarks / Statuses</option>
+              <option value="as expected">as expected</option>
+              <option value="Avarage">Avarage</option>
+              <option value="Overpriced">Overpriced</option>
+              <option value="not delivered">not delivered</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-1 flex justify-end">
+            <button onclick="resetSheet1Filters()" title="Reset Filters" class="w-full lg:w-auto px-3 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer">
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <!-- Sheet1 Responsive Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500 select-none">
+                <th onclick="sortSheet1('slNo')" class="py-3.5 px-3 cursor-pointer hover:text-slate-900 whitespace-nowrap">S.l No ↕</th>
+                <th onclick="sortSheet1('purpose')" class="py-3.5 px-4 cursor-pointer hover:text-slate-900 whitespace-nowrap">Purpose ↕</th>
+                <th class="py-3.5 px-3 whitespace-nowrap">Amount / Count</th>
+                <th onclick="sortSheet1('vendor')" class="py-3.5 px-4 cursor-pointer hover:text-slate-900 whitespace-nowrap">Vendor / Assignee ↕</th>
+                <th class="py-3.5 px-3 whitespace-nowrap">Contact</th>
+                <th onclick="sortSheet1('estimated')" class="py-3.5 px-4 text-right cursor-pointer hover:text-slate-900 whitespace-nowrap">Estimated ↕</th>
+                <th onclick="sortSheet1('advancePaid')" class="py-3.5 px-4 text-right cursor-pointer hover:text-slate-900 whitespace-nowrap">Advance Paid ↕</th>
+                <th onclick="sortSheet1('restAmount')" class="py-3.5 px-4 text-right cursor-pointer hover:text-slate-900 whitespace-nowrap">Rest Amount ↕</th>
+                <th onclick="sortSheet1('finalPayment')" class="py-3.5 px-4 text-right cursor-pointer hover:text-slate-900 whitespace-nowrap">Final Payment ↕</th>
+                <th onclick="sortSheet1('remark')" class="py-3.5 px-4 cursor-pointer hover:text-slate-900 whitespace-nowrap">Remark ↕</th>
+                <th id="s1-actions-th" class="hidden py-3.5 px-4 text-right whitespace-nowrap">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="s1-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+            <tfoot id="s1-tfoot" class="bg-slate-900 text-white font-mono text-xs sm:text-sm"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 2 CONTENT: Vegetables Breakdown (Sheet2) -->
+      <div id="tab-panel-sheet2" class="hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="relative flex-1 max-w-md">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input
+              type="text"
+              id="s2-search"
+              oninput="renderSheet2Table()"
+              placeholder="Search vegetable or item (e.g., potala, apple, tamato)..."
+              class="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+            />
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="text-xs text-slate-500">
+              Total Sheet2 Sum: <strong id="s2-header-total" class="font-mono text-sm text-emerald-700">₹13,050</strong>
+            </span>
+            <button id="s2-add-cta" onclick="openVegModal()" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition cursor-pointer">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              Add Item
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500 select-none">
+                <th class="py-3.5 px-4 w-16">#</th>
+                <th onclick="sortSheet2('name')" class="py-3.5 px-4 cursor-pointer hover:text-slate-900">Item / Vegetable Name ↕</th>
+                <th onclick="sortSheet2('price')" class="py-3.5 px-4 text-right cursor-pointer hover:text-slate-900">Price / Expenditure (₹) ↕</th>
+                <th class="py-3.5 px-4 w-64">Share of Vegetable Budget</th>
+                <th id="s2-actions-th" class="hidden py-3.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="s2-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+            <tfoot id="s2-tfoot" class="bg-emerald-950 text-white font-mono text-xs sm:text-sm"></tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-5 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <p>Event Expenditure Transparency Portal • Pre-loaded from <span class="font-medium text-slate-700">Event Expenditure.xlsx</span></p>
+      <p id="connection-status-text" class="text-slate-400">Initializing real-time ledger...</p>
+    </div>
+  </footer>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. Add / Edit Main Event Expense (Sheet1) Modal -->
+  <div id="expense-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="expense-modal-title" class="text-base font-bold text-slate-900">Edit Main Event Expenditure (Sheet1)</h3>
+        <button onclick="closeModal('expense-modal')" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form onsubmit="saveExpenseForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="edit-s1-id" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">S.l No *</label>
+            <input type="number" id="s1-slno" required class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Purpose *</label>
+            <input type="text" id="s1-purpose" required placeholder="e.g., Tent Work, Groceries" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Amount / Count</label>
+            <input type="text" id="s1-qty" placeholder="e.g., 40 pkt, 3, -" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Vendor / Assignee</label>
+            <input type="text" id="s1-vendor" placeholder="e.g., Kanhua, Raja vai (Dokani)" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Contact Number</label>
+            <input type="text" id="s1-contact" placeholder="e.g., 8018019692 or -" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Estimated (₹)</label>
+            <input type="number" step="0.01" min="0" id="s1-estimated" class="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Advance Paid (₹)</label>
+            <input type="number" step="0.01" min="0" id="s1-advance" oninput="autoCalcFinalPayment()" class="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Advance Mode</label>
+            <input type="text" id="s1-adv-mode" placeholder="UPI, Cash, UPI + Cash" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Rest Amount (₹)</label>
+            <input type="number" step="0.01" min="0" id="s1-rest" oninput="autoCalcFinalPayment()" class="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Rest Mode</label>
+            <input type="text" id="s1-rest-mode" placeholder="UPI, cash, -" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-bold text-indigo-900">Final Payment (₹) *</label>
+              <label class="inline-flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer">
+                <input type="checkbox" id="s1-auto-sum" checked onchange="autoCalcFinalPayment()" class="rounded text-indigo-600" />
+                Auto-sum
+              </label>
+            </div>
+            <input type="number" step="0.01" min="0" id="s1-final" required class="w-full px-3 py-2 text-sm font-mono font-bold bg-white border border-indigo-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Remark</label>
+          <input type="text" id="s1-remark" list="remark-suggestions" placeholder="e.g., as expected, Avarage, Overpriced, not delivered" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          <datalist id="remark-suggestions">
+            <option value="as expected"></option>
+            <option value="Avarage"></option>
+            <option value="Overpriced"></option>
+            <option value="not delivered"></option>
+            <option value="-"></option>
+          </datalist>
+        </div>
+
+        <div class="pt-3 flex justify-end gap-2 border-t border-slate-100">
+          <button type="button" onclick="closeModal('expense-modal')" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl cursor-pointer">
+            Save Row to Sheet1
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Add / Edit Vegetable Item (Sheet2) Modal -->
+  <div id="veg-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="veg-modal-title" class="text-base font-bold text-slate-900">Add Vegetable / Sub-Ledger Item (Sheet2)</h3>
+        <button onclick="closeModal('veg-modal')" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="saveVegForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="edit-s2-id" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Vegetable / Item Name *</label>
+          <input type="text" id="s2-name" required placeholder="e.g., potala, fula kobi, tamato" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Expenditure Amount (₹) *</label>
+          <input type="number" step="0.01" min="0" id="s2-price" required placeholder="0" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+        </div>
+        <p class="text-[11px] text-slate-500 bg-emerald-50/70 border border-emerald-200/70 rounded-xl p-2.5">
+          Saving automatically recalculates the Sheet2 total and syncs it with Row #11 (<em>Vegitables</em>) in Sheet1 when linked.
+        </p>
+        <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
+          <button type="button" onclick="closeModal('veg-modal')" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer">
+            Save Item
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Excel Upload Import Mode Modal (Replace vs Append) -->
+  <div id="import-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
+            <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Import Excel Workbook</h3>
+            <p id="import-file-name" class="text-xs text-slate-500">Event Expenditure.xlsx</p>
+          </div>
+        </div>
+        <button onclick="closeModal('import-modal')" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs space-y-1.5">
+          <div class="flex justify-between">
+            <span class="text-slate-500">Main Ledger Rows Detected (Sheet1):</span>
+            <span id="import-s1-count" class="font-bold text-slate-900">0 rows</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Vegetables Sub-Ledger Items (Sheet2):</span>
+            <span id="import-s2-count" class="font-bold text-emerald-700">0 items</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button onclick="commitImportedData('replace')" class="flex flex-col items-start p-3.5 rounded-xl border-2 border-indigo-600 bg-indigo-50/50 hover:bg-indigo-50 text-left transition cursor-pointer">
+            <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-indigo-600"></i>
+              Replace All Data
+            </span>
+            <span class="text-[11px] text-slate-600 mt-1">Overwrite current dashboard with this uploaded file.</span>
+          </button>
+
+          <button onclick="commitImportedData('append')" class="flex flex-col items-start p-3.5 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 text-left transition cursor-pointer">
+            <span class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="list-plus" class="w-3.5 h-3.5 text-emerald-600"></i>
+              Append / Merge Rows
+            </span>
+            <span class="text-[11px] text-slate-600 mt-1">Keep existing entries and add new rows from file.</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">
+        <button onclick="closeModal('import-modal')" class="px-4 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Event Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Event Header Configuration</h3>
+        <button onclick="closeModal('settings-modal')" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="saveEventSettings(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Event Name / Portal Title *</label>
+          <input type="text" id="set-event-title" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Subtitle / Description</label>
+          <input type="text" id="set-event-subtitle" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+        </div>
+        <div class="pt-2 flex justify-end gap-2 border-t border-slate-100">
+          <button type="button" onclick="closeModal('settings-modal')" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-4 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl cursor-pointer">
+            Save Title
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. PIN Unlock / Change PIN Modal -->
+  <div id="pin-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="pin-modal-title" class="text-base font-bold text-slate-900">Unlock Organizer Mode</h3>
+        <button onclick="closeModal('pin-modal')" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="submitPinForm(event)" class="p-5 space-y-4">
+        <p id="pin-modal-desc" class="text-xs text-slate-600">
+          Enter the organizer PIN to unlock editing and Excel upload tools. (Default PIN: <strong class="font-mono text-slate-900">1234</strong>)
+        </p>
+        <div>
+          <input type="password" id="pin-input" maxlength="12" placeholder="Enter PIN" class="w-full px-3.5 py-2.5 text-center tracking-widest text-base font-mono font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeModal('pin-modal')" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" id="pin-submit-btn" class="px-4 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl cursor-pointer">
+            Unlock
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Custom Confirmation Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-5 space-y-3">
+        <div class="flex items-center gap-2.5 text-rose-600">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+          <h3 id="confirm-title" class="text-base font-bold text-slate-900">Confirm Action</h3>
+        </div>
+        <p id="confirm-message" class="text-xs text-slate-600 leading-relaxed"></p>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+        <button onclick="closeModal('confirm-modal')" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200/60 rounded-xl cursor-pointer">
+          Cancel
+        </button>
+        <button id="confirm-yes-btn" class="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl cursor-pointer">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase + Application Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // --- EXACT PRE-LOADED DATA FROM 'Event Expenditure.xlsx' ---
+    const ORIGINAL_EXCEL_DATA = {
+      meta: {
+        title: "Event Expenditure Transparency Ledger",
+        subtitle: "Complete itemized accounts from Event Expenditure.xlsx (Sheet1 Main Ledger & Sheet2 Vegetables Breakdown)",
+        organizerPin: "1234",
+        linkVegetablesSheet2: true, // Default true: links ₹13,050 from Sheet2 into Sheet1 Row #11
+        updatedAt: new Date().toISOString()
+      },
+      sheet1: [
+        {
+          id: "s1-1",
+          slNo: 1,
+          purpose: "Tent Work",
+          sub: "Tent Work",
+          qtyCount: "-",
+          vendor: "Kanhua",
+          contact: "8018019692",
+          estimated: 30000,
+          advancePaid: 10000,
+          advanceMode: "UPI + Cash",
+          restAmount: 18000,
+          restMode: "UPI+cash",
+          finalPayment: 28000,
+          remark: "as expected",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-2",
+          slNo: 2,
+          purpose: "Ice cream",
+          sub: "Ice cream",
+          qtyCount: "1.5 quintal",
+          vendor: "Chinmaya Acharya/ Sachi",
+          contact: "8093334809",
+          estimated: 10500,
+          advancePaid: 2000,
+          advanceMode: "UPI",
+          restAmount: 8500,
+          restMode: "-",
+          finalPayment: 10500,
+          remark: "Avarage",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-3",
+          slNo: 3,
+          purpose: "Groceries",
+          sub: "Groceries",
+          qtyCount: "98",
+          vendor: "Raja vai (Dokani)",
+          contact: "-",
+          estimated: 50000,
+          advancePaid: 20000,
+          advanceMode: "UPI",
+          restAmount: 0,
+          restMode: "-",
+          finalPayment: 20000,
+          remark: "-",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-4",
+          slNo: 4,
+          purpose: "Gate Work(welding)",
+          sub: "Gate Work(welding)",
+          qtyCount: "(Entry+Roof)",
+          vendor: "Soraf vai",
+          contact: "-",
+          estimated: 2300,
+          advancePaid: 0,
+          advanceMode: "UPI",
+          restAmount: 2300,
+          restMode: "UPI",
+          finalPayment: 2300,
+          remark: "Avarage",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-5",
+          slNo: 5,
+          purpose: "Flower Decoration",
+          sub: "Flower Decoration",
+          qtyCount: "-",
+          vendor: "Upendra Sahoo",
+          contact: "9938092277",
+          estimated: 10000,
+          advancePaid: 2000,
+          advanceMode: "UPI",
+          restAmount: 8000,
+          restMode: "UPI",
+          finalPayment: 10000,
+          remark: "as expected",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-6",
+          slNo: 6,
+          purpose: "Cylinder",
+          sub: "Cylinder",
+          qtyCount: "3",
+          vendor: "Shrikshetra Prasad",
+          contact: "-",
+          estimated: 3000,
+          advancePaid: 3000,
+          advanceMode: "UPI",
+          restAmount: 3000,
+          restMode: "UPI",
+          finalPayment: 6000,
+          remark: "Overpriced",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-7",
+          slNo: 7,
+          purpose: "Water Bottles",
+          sub: "Water Bottles",
+          qtyCount: "40 pkt",
+          vendor: "Sm",
+          contact: "-",
+          estimated: 5030,
+          advancePaid: 0,
+          advanceMode: "UPI",
+          restAmount: 5000,
+          restMode: "UPI",
+          finalPayment: 5000,
+          remark: "as expected",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-8",
+          slNo: 8,
+          purpose: "Jaleni",
+          sub: "Jaleni",
+          qtyCount: "-",
+          vendor: "Jaleni(katha)",
+          contact: "-",
+          estimated: 0,
+          advancePaid: 0,
+          advanceMode: "N/O",
+          restAmount: 0,
+          restMode: "UPI",
+          finalPayment: 0,
+          remark: "-",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-9",
+          slNo: 9,
+          purpose: "Bouquet of flower",
+          sub: "Bouquet of flower",
+          qtyCount: "7",
+          vendor: "Jay dev Pusp Vndara",
+          contact: "-",
+          estimated: 350,
+          advancePaid: 350,
+          advanceMode: "UPI",
+          restAmount: 350,
+          restMode: "UPI",
+          finalPayment: 700,
+          remark: "as expected",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-10",
+          slNo: 10,
+          purpose: "Puja Smagri",
+          sub: "Puja Smagri",
+          qtyCount: "-",
+          vendor: "Shrikshetra Prasad",
+          contact: "8250639791",
+          estimated: 500,
+          advancePaid: 0,
+          advanceMode: "cash",
+          restAmount: 500,
+          restMode: "cash",
+          finalPayment: 500,
+          remark: "as expected",
+          isVegLinkedRow: false
+        },
+        {
+          id: "s1-11",
+          slNo: 11,
+          purpose: "Vegitables",
+          sub: "Vegitables",
+          qtyCount: "17",
+          vendor: "Raja vai (Dokani)",
+          contact: "-",
+          estimated: 0,
+          advancePaid: 0,
+          advanceMode: "-",
+          restAmount: 0,
+          restMode: "-",
+          finalPayment: 0, // Raw Sheet1 value is 0; dynamically becomes Sheet2 total (₹13,050) when linked
+          remark: "-",
+          isVegLinkedRow: true
+        },
+        {
+          id: "s1-12",
+          slNo: 12,
+          purpose: "sculpture",
+          sub: "sculpture",
+          qtyCount: "1",
+          vendor: "Ganesh (pathara)/ Sipu",
+          contact: "-",
+          estimated: 55000,
+          advancePaid: 15000,
+          advanceMode: "UPI",
+          restAmount: 34000,
+          restMode: "UPI",
+          finalPayment: 49000,
+          remark: "not delivered",
+          isVegLinkedRow: false
+        }
+      ],
+      sheet2: [
+        { id: "s2-1", name: "potala", price: 5400 },
+        { id: "s2-2", name: "fula kobi", price: 1500 },
+        { id: "s2-3", name: "kankana", price: 1260 },
+        { id: "s2-4", name: "tamato", price: 875 },
+        { id: "s2-5", name: "gajara", price: 760 },
+        { id: "s2-6", name: "biin koli", price: 650 },
+        { id: "s2-7", name: "apple", price: 450 },
+        { id: "s2-8", name: "grapes", price: 360 },
+        { id: "s2-9", name: "bag", price: 300 },
+        { id: "s2-10", name: "vendi", price: 300 },
+        { id: "s2-11", name: "kandamula", price: 250 },
+        { id: "s2-12", name: "dhania patra", price: 240 },
+        { id: "s2-13", name: "capsicum", price: 210 },
+        { id: "s2-14", name: "jhudanga", price: 200 },
+        { id: "s2-15", name: "lanka", price: 140 },
+        { id: "s2-16", name: "Baigana", price: 105 },
+        { id: "s2-17", name: "amba adda", price: 50 }
+      ]
+    };
+
+    // --- State Variables ---
+    let appState = structuredClone(ORIGINAL_EXCEL_DATA);
+    let isEditMode = false;
+    let maskContacts = false;
+    let activeTab = "sheet1";
+    let pinModalAction = "unlock";
+    let pendingImportData = null;
+
+    let s1Sort = { key: "slNo", direction: "asc" };
+    let s2Sort = { key: "price", direction: "desc" };
+
+    // Chart instances
+    let purposeChartInstance = null;
+    let comparisonChartInstance = null;
+    let vegChartInstance = null;
+
+    // Firebase references
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let ledgerDocRef = null;
+    let isCloudConnected = false;
+
+    // --- Initialize Firebase Firestore Real-Time Backend ---
+    async function initRealtimeBackend() {
+      const statusText = document.getElementById("connection-status-text");
+      try {
+        if (typeof __firebase_config === "undefined") {
+          throw new Error("Local standalone mode");
+        }
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const appId = typeof __app_id !== "undefined" ? __app_id : "event-expenditure-ledger-inr";
+
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        // RULE 3: Authenticate FIRST before any Firestore operation
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        currentUser = auth.currentUser;
+        if (!currentUser) return;
+
+        // RULE 1: Strict public data path
+        ledgerDocRef = doc(db, "artifacts", appId, "public", "data", "event_expenditure_xlsx", "live_ledger");
+
+        const snap = await getDoc(ledgerDocRef);
+        if (!snap.exists()) {
+          await setDoc(ledgerDocRef, {
+            payload: JSON.stringify(ORIGINAL_EXCEL_DATA),
+            updatedAt: new Date().toISOString()
+          });
+        }
+
+        onSnapshot(
+          ledgerDocRef,
+          (docSnap) => {
+            if (docSnap.exists()) {
+              const raw = docSnap.data();
+              if (raw && raw.payload) {
+                try {
+                  const parsed = JSON.parse(raw.payload);
+                  appState = {
+                    meta: { ...ORIGINAL_EXCEL_DATA.meta, ...(parsed.meta || {}) },
+                    sheet1: Array.isArray(parsed.sheet1) ? parsed.sheet1 : [],
+                    sheet2: Array.isArray(parsed.sheet2) ? parsed.sheet2 : []
+                  };
+                  isCloudConnected = true;
+                  statusText.textContent = "Connected to Live Cloud Ledger • Real-time multi-device sync active";
+                  renderAll();
+                } catch (err) {
+                  console.error("Failed to parse ledger payload:", err);
+                }
+              }
+            }
+          },
+          (error) => {
+            console.error("Firestore listener error:", error);
+            statusText.textContent = "Local session mode • Export .XLSX to save changes";
+          }
+        );
+      } catch (err) {
+        statusText.textContent = "Live Interactive Ledger Ready • Export .XLSX anytime";
+        renderAll();
+      }
+    }
+
+    async function persistState(toastMsg) {
+      appState.meta.updatedAt = new Date().toISOString();
+      renderAll();
+
+      if (isCloudConnected && db && currentUser && ledgerDocRef) {
+        try {
+          await setDoc(ledgerDocRef, {
+            payload: JSON.stringify(appState),
+            updatedAt: appState.meta.updatedAt
+          });
+          if (toastMsg) showToast(toastMsg, "success");
+        } catch (err) {
+          console.error("Cloud sync write error:", err);
+          showToast("Saved locally (cloud sync retry pending).", "info");
+        }
+      } else if (toastMsg) {
+        showToast(toastMsg, "success");
+      }
+    }
+
+    // --- Formatting & Calculation Helpers ---
+    function formatINR(num) {
+      const val = Number(num) || 0;
+      return `₹${val.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function getSheet2Total() {
+      return (appState.sheet2 || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+    }
+
+    // Returns effective Sheet1 rows with dynamic Sheet2 linkage resolved for Row #11 (Vegitables)
+    function getEffectiveSheet1Rows() {
+      const sheet2Total = getSheet2Total();
+      const sheet2Count = (appState.sheet2 || []).length;
+      const isLinked = Boolean(appState.meta.linkVegetablesSheet2);
+
+      return (appState.sheet1 || []).map((row) => {
+        const isVegRow =
+          row.isVegLinkedRow ||
+          (row.purpose || "").toLowerCase().trim() === "vegitables" ||
+          (row.purpose || "").toLowerCase().trim() === "vegetables";
+
+        if (isVegRow && isLinked) {
+          return {
+            ...row,
+            isVegLinkedRow: true,
+            qtyCount: `${sheet2Count} items`,
+            effectiveFinalPayment: sheet2Total
+          };
+        }
+        return {
+          ...row,
+          isVegLinkedRow: isVegRow,
+          effectiveFinalPayment: Number(row.finalPayment) || 0
+        };
+      });
+    }
+
+    // --- Toast Notification ---
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      const borderClass =
+        type === "success" ? "border-emerald-500" : type === "error" ? "border-rose-500" : "border-indigo-500";
+      const iconName =
+        type === "success" ? "check-circle-2" : type === "error" ? "alert-circle" : "info";
+      const iconColor =
+        type === "success" ? "text-emerald-400" : type === "error" ? "text-rose-400" : "text-indigo-400";
+
+      toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 text-white border-l-4 ${borderClass} shadow-xl text-xs sm:text-sm font-medium transition-all duration-300`;
+      toast.innerHTML = `
+        <i data-lucide="${iconName}" class="w-4 h-4 shrink-0 ${iconColor}"></i>
+        <span class="flex-1">${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+      lucide.createIcons({ root: toast });
+
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(8px)";
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    // --- Master Render ---
+    function renderAll() {
+      document.getElementById("display-event-title").textContent = appState.meta.title;
+      document.getElementById("display-event-subtitle").textContent = appState.meta.subtitle;
+
+      if (appState.meta.updatedAt) {
+        const dt = new Date(appState.meta.updatedAt);
+        document.getElementById("last-updated-label").textContent =
+          `Updated ${dt.toLocaleDateString("en-IN")} at ${dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+      }
+
+      updateLinkageBanner();
+      updateKPIs();
+      renderCharts();
+      renderSheet1Table();
+      renderSheet2Table();
+      lucide.createIcons();
+    }
+
+    // --- Update Sheet2 Linkage Banner ---
+    function updateLinkageBanner() {
+      const s2Total = getSheet2Total();
+      const s2Count = appState.sheet2.length;
+      const isLinked = Boolean(appState.meta.linkVegetablesSheet2);
+
+      const statusText = document.getElementById("linkage-status-text");
+      const btn = document.getElementById("toggle-veg-link-btn");
+      const btnLabel = document.getElementById("veg-link-btn-label");
+      const icon = document.getElementById("veg-link-icon");
+
+      if (isLinked) {
+        statusText.textContent = `Auto-Linked to Sheet2 (${formatINR(s2Total)} across ${s2Count} items)`;
+        statusText.className = "text-emerald-700";
+        btn.className =
+          "inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition cursor-pointer bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100";
+        btnLabel.textContent = `Linked: ${formatINR(s2Total)} (Switch to Raw ₹0)`;
+        icon.setAttribute("data-lucide", "toggle-right");
+        icon.className = "w-4 h-4 text-emerald-600";
+      } else {
+        statusText.textContent = `Unlinked (Showing Raw Sheet1 value ₹0; Sheet2 holds ${formatINR(s2Total)})`;
+        statusText.className = "text-amber-700";
+        btn.className =
+          "inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition cursor-pointer bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100";
+        btnLabel.textContent = `Raw Sheet1: ₹0 (Link Sheet2 ${formatINR(s2Total)})`;
+        icon.setAttribute("data-lucide", "toggle-left");
+        icon.className = "w-4 h-4 text-amber-600";
+      }
+    }
+
+    window.toggleVegLinkage = async function () {
+      appState.meta.linkVegetablesSheet2 = !appState.meta.linkVegetablesSheet2;
+      await persistState(
+        appState.meta.linkVegetablesSheet2
+          ? `Linked Sheet2 Vegetables (${formatINR(getSheet2Total())}) into Main Ledger!`
+          : "Switched Row #11 (Vegitables) to raw Sheet1 value (₹0)."
+      );
+    };
+
+    // --- Update KPI Summary Cards ---
+    function updateKPIs() {
+      const rows = getEffectiveSheet1Rows();
+      const s2Total = getSheet2Total();
+      const isLinked = Boolean(appState.meta.linkVegetablesSheet2);
+
+      const totalEstimated = rows.reduce((s, r) => s + (Number(r.estimated) || 0), 0);
+      const totalAdvance = rows.reduce((s, r) => s + (Number(r.advancePaid) || 0), 0);
+      const totalRest = rows.reduce((s, r) => s + (Number(r.restAmount) || 0), 0);
+      const totalFinal = rows.reduce((s, r) => s + r.effectiveFinalPayment, 0);
+
+      document.getElementById("kpi-total-estimated").textContent = formatINR(totalEstimated);
+      document.getElementById("kpi-row-count").textContent = rows.length;
+
+      document.getElementById("kpi-total-advance").textContent = formatINR(totalAdvance);
+      const advPct = totalFinal > 0 ? ((totalAdvance / totalFinal) * 100).toFixed(1) : "0.0";
+      document.getElementById("kpi-advance-pct").textContent = `${advPct}% of final expenditure paid upfront`;
+
+      document.getElementById("kpi-total-rest").textContent = formatINR(totalRest);
+      document.getElementById("kpi-veg-subnote").textContent = isLinked
+        ? `${formatINR(s2Total)} Sheet2 Veg`
+        : "Sheet2 Veg unlinked";
+
+      document.getElementById("kpi-total-final").textContent = formatINR(totalFinal);
+
+      const variance = totalEstimated - totalFinal;
+      const varianceBadge = document.getElementById("kpi-variance-badge");
+      if (variance >= 0) {
+        varianceBadge.textContent = `Saved ${formatINR(variance)} vs Est.`;
+        varianceBadge.className = "text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full";
+      } else {
+        varianceBadge.textContent = `Over by ${formatINR(Math.abs(variance))}`;
+        varianceBadge.className = "text-xs font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full";
+      }
+
+      const utilPct = totalEstimated > 0 ? ((totalFinal / totalEstimated) * 100).toFixed(1) : "0.0";
+      document.getElementById("kpi-utilization-pct").textContent = `${utilPct}% of Est.`;
+    }
+
+    // --- Render Interactive Charts ---
+    function renderCharts() {
+      const rows = getEffectiveSheet1Rows().filter((r) => r.effectiveFinalPayment > 0 || r.estimated > 0);
+      const labels = rows.map((r) => r.purpose);
+      const estimatedArr = rows.map((r) => Number(r.estimated) || 0);
+      const advanceArr = rows.map((r) => Number(r.advancePaid) || 0);
+      const finalArr = rows.map((r) => r.effectiveFinalPayment);
+
+      const palette = [
+        "#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#8b5cf6",
+        "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16", "#06b6d4"
+      ];
+
+      // 1. Doughnut Chart: Expenditure Share by Purpose
+      const nonZeroFinal = rows.filter((r) => r.effectiveFinalPayment > 0);
+      const ctxDonut = document.getElementById("purposeShareChart").getContext("2d");
+      if (purposeChartInstance) purposeChartInstance.destroy();
+
+      purposeChartInstance = new Chart(ctxDonut, {
+        type: "doughnut",
+        data: {
+          labels: nonZeroFinal.map((r) => r.purpose),
+          datasets: [{
+            data: nonZeroFinal.map((r) => r.effectiveFinalPayment),
+            backgroundColor: nonZeroFinal.map((_, idx) => palette[idx % palette.length]),
+            borderWidth: 2,
+            borderColor: "#ffffff",
+            hoverOffset: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "62%",
+          plugins: {
+            legend: {
+              position: "bottom",
+              labels: {
+                boxWidth: 10,
+                usePointStyle: true,
+                pointStyle: "circle",
+                padding: 10,
+                font: { family: "Inter", size: 11 }
+              }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => ` ${ctx.label}: ${formatINR(ctx.parsed)}`
+              }
+            }
+          }
+        }
+      });
+
+      // 2. Grouped Bar Chart: Estimated vs Advance vs Final Payment
+      const ctxBar = document.getElementById("paymentComparisonChart").getContext("2d");
+      if (comparisonChartInstance) comparisonChartInstance.destroy();
+
+      comparisonChartInstance = new Chart(ctxBar, {
+        type: "bar",
+        data: {
+          labels: labels.map((l) => (l.length > 14 ? l.slice(0, 13) + "…" : l)),
+          datasets: [
+            {
+              label: "Estimated",
+              data: estimatedArr,
+              backgroundColor: "#cbd5e1",
+              borderRadius: 4
+            },
+            {
+              label: "Advance Paid",
+              data: advanceArr,
+              backgroundColor: "#0ea5e9",
+              borderRadius: 4
+            },
+            {
+              label: "Final Payment",
+              data: finalArr,
+              backgroundColor: "#4f46e5",
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { font: { family: "Inter", size: 10 } }
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: "#f1f5f9" },
+              ticks: {
+                font: { family: "JetBrains Mono", size: 10 },
+                callback: (v) => `₹${Number(v).toLocaleString("en-IN")}`
+              }
+            }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => ` ${ctx.dataset.label}: ${formatINR(ctx.parsed.y)}`
+              }
+            }
+          }
+        }
+      });
+
+      // 3. Horizontal Bar Chart: Sheet2 Vegetables Breakdown
+      const sortedVeg = [...appState.sheet2].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+      document.getElementById("chart-veg-count").textContent = sortedVeg.length;
+      document.getElementById("chart-veg-total").textContent = formatINR(getSheet2Total());
+
+      const ctxVeg = document.getElementById("vegetablesBarChart").getContext("2d");
+      if (vegChartInstance) vegChartInstance.destroy();
+
+      vegChartInstance = new Chart(ctxVeg, {
+        type: "bar",
+        data: {
+          labels: sortedVeg.map((v) => v.name),
+          datasets: [{
+            label: "Expenditure (₹)",
+            data: sortedVeg.map((v) => Number(v.price) || 0),
+            backgroundColor: sortedVeg.map((_, idx) => (idx === 0 ? "#059669" : "#10b981")),
+            borderRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { font: { family: "Inter", size: 11 } }
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: "#f1f5f9" },
+              ticks: {
+                font: { family: "JetBrains Mono", size: 10 },
+                callback: (v) => `₹${Number(v).toLocaleString("en-IN")}`
+              }
+            }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => ` ${ctx.label}: ${formatINR(ctx.parsed.y)}`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // --- Tab Switching ---
+    window.switchLedgerTab = function (tabName) {
+      activeTab = tabName;
+      const btn1 = document.getElementById("tab-btn-sheet1");
+      const btn2 = document.getElementById("tab-btn-sheet2");
+      const panel1 = document.getElementById("tab-panel-sheet1");
+      const panel2 = document.getElementById("tab-panel-sheet2");
+
+      if (tabName === "sheet1") {
+        btn1.className =
+          "px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-indigo-600 text-indigo-700 bg-white rounded-t-xl transition cursor-pointer whitespace-nowrap flex items-center gap-2";
+        btn2.className =
+          "px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-600 hover:text-slate-900 rounded-t-xl transition cursor-pointer whitespace-nowrap flex items-center gap-2";
+        panel1.classList.remove("hidden");
+        panel2.classList.add("hidden");
+      } else {
+        btn2.className =
+          "px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-emerald-600 text-emerald-700 bg-white rounded-t-xl transition cursor-pointer whitespace-nowrap flex items-center gap-2";
+        btn1.className =
+          "px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-600 hover:text-slate-900 rounded-t-xl transition cursor-pointer whitespace-nowrap flex items-center gap-2";
+        panel2.classList.remove("hidden");
+        panel1.classList.add("hidden");
+      }
+      document.getElementById("ledger-explorer-section").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+
+    // --- Contact Privacy Masking ---
+    window.toggleContactPrivacy = function () {
+      maskContacts = !maskContacts;
+      const icon = document.getElementById("privacy-icon");
+      const label = document.getElementById("privacy-label");
+      if (maskContacts) {
+        icon.setAttribute("data-lucide", "eye-off");
+        label.textContent = "Contacts: Masked";
+      } else {
+        icon.setAttribute("data-lucide", "eye");
+        label.textContent = "Contacts: Visible";
+      }
+      renderSheet1Table();
+      lucide.createIcons();
+    };
+
+    function formatContactCell(contact) {
+      const c = (contact || "-").trim();
+      if (!c || c === "-") return `<span class="text-slate-400">-</span>`;
+      if (maskContacts && c.length >= 6) {
+        const masked = c.slice(0, 2) + "••••" + c.slice(-3);
+        return `<span class="font-mono text-xs text-slate-500">${escapeHtml(masked)}</span>`;
+      }
+      return `<a href="tel:${escapeHtml(c)}" class="inline-flex items-center gap-1 font-mono text-xs font-medium text-indigo-600 hover:text-indigo-800 hover:underline">
+        <i data-lucide="phone" class="w-3 h-3"></i>${escapeHtml(c)}
+      </a>`;
+    }
+
+    // --- Remark Badge Styling ---
+    function getRemarkBadge(remark) {
+      const r = (remark || "-").trim();
+      const lower = r.toLowerCase();
+
+      if (lower === "as expected") {
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">as expected</span>`;
+      }
+      if (lower === "avarage" || lower === "average") {
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">${escapeHtml(r)}</span>`;
+      }
+      if (lower === "overpriced") {
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300">Overpriced</span>`;
+      }
+      if (lower === "not delivered") {
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">not delivered</span>`;
+      }
+      if (r === "-") {
+        return `<span class="text-slate-400 text-xs">-</span>`;
+      }
+      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">${escapeHtml(r)}</span>`;
+    }
+
+    // --- Render Sheet1 Table ---
+    window.sortSheet1 = function (key) {
+      if (s1Sort.key === key) {
+        s1Sort.direction = s1Sort.direction === "asc" ? "desc" : "asc";
+      } else {
+        s1Sort.key = key;
+        s1Sort.direction = ["estimated", "advancePaid", "restAmount", "finalPayment"].includes(key) ? "desc" : "asc";
+      }
+      renderSheet1Table();
+    };
+
+    window.resetSheet1Filters = function () {
+      document.getElementById("s1-search").value = "";
+      document.getElementById("s1-mode-filter").value = "ALL";
+      document.getElementById("s1-remark-filter").value = "ALL";
+      renderSheet1Table();
+    };
+
+    window.renderSheet1Table = function () {
+      const query = (document.getElementById("s1-search").value || "").toLowerCase().trim();
+      const modeFilter = document.getElementById("s1-mode-filter").value.toLowerCase();
+      const remarkFilter = document.getElementById("s1-remark-filter").value.toLowerCase();
+
+      const allRows = getEffectiveSheet1Rows();
+      document.getElementById("badge-count-sheet1").textContent = allRows.length;
+
+      let filtered = allRows.filter((row) => {
+        if (modeFilter !== "all") {
+          const modes = `${row.advanceMode || ""} ${row.restMode || ""}`.toLowerCase();
+          if (modeFilter === "upi + cash") {
+            if (!modes.includes("upi") || !modes.includes("cash")) return false;
+          } else if (!modes.includes(modeFilter)) {
+            return false;
+          }
+        }
+        if (remarkFilter !== "all") {
+          if ((row.remark || "").toLowerCase().trim() !== remarkFilter) return false;
+        }
+        if (query) {
+          const hay = `${row.slNo} ${row.purpose} ${row.qtyCount} ${row.vendor} ${row.contact} ${row.advanceMode} ${row.restMode} ${row.remark}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => {
+        let va = s1Sort.key === "finalPayment" ? a.effectiveFinalPayment : a[s1Sort.key];
+        let vb = s1Sort.key === "finalPayment" ? b.effectiveFinalPayment : b[s1Sort.key];
+
+        if (["slNo", "estimated", "advancePaid", "restAmount", "finalPayment"].includes(s1Sort.key)) {
+          va = Number(va) || 0;
+          vb = Number(vb) || 0;
+        } else {
+          va = String(va || "").toLowerCase();
+          vb = String(vb || "").toLowerCase();
+        }
+        if (va < vb) return s1Sort.direction === "asc" ? -1 : 1;
+        if (va > vb) return s1Sort.direction === "asc" ? 1 : -1;
+        return 0;
+      });
+
+      const actionsTh = document.getElementById("s1-actions-th");
+      if (isEditMode) actionsTh.classList.remove("hidden");
+      else actionsTh.classList.add("hidden");
+
+      const tbody = document.getElementById("s1-tbody");
+      tbody.innerHTML = filtered
+        .map((row) => {
+          const isVeg = row.isVegLinkedRow;
+          const isLinked = Boolean(appState.meta.linkVegetablesSheet2);
+
+          const purposeHtml = isVeg
+            ? `<div class="flex flex-col">
+                <button onclick="switchLedgerTab('sheet2')" class="inline-flex items-center gap-1.5 font-bold text-emerald-700 hover:text-emerald-900 hover:underline text-left cursor-pointer">
+                  <span>${escapeHtml(row.purpose)}</span>
+                  <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                </button>
+                <span class="text-[11px] text-emerald-600 font-medium">
+                  ${isLinked ? `Auto-linked to Sheet2 (${appState.sheet2.length} items)` : "Click to view Sheet2 items"}
+                </span>
+              </div>`
+            : `<span class="font-semibold text-slate-900">${escapeHtml(row.purpose)}</span>`;
+
+          const actionTd = isEditMode
+            ? `<td class="py-3.5 px-4 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1">
+                  <button onclick="openExpenseModal('${row.id}')" title="Edit Row" class="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer">
+                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                  </button>
+                  <button onclick="deleteSheet1Row('${row.id}')" title="Delete Row" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </td>`
+            : "";
+
+          return `
+            <tr class="${isVeg ? "bg-emerald-50/35 hover:bg-emerald-50/70" : "hover:bg-slate-50/90"} transition">
+              <td class="py-3.5 px-3 font-mono text-xs font-semibold text-slate-500 whitespace-nowrap">${escapeHtml(row.slNo)}</td>
+              <td class="py-3.5 px-4 whitespace-nowrap">${purposeHtml}</td>
+              <td class="py-3.5 px-3 text-xs text-slate-600 whitespace-nowrap">${escapeHtml(row.qtyCount || "-")}</td>
+              <td class="py-3.5 px-4 text-slate-700 font-medium whitespace-nowrap">${escapeHtml(row.vendor || "-")}</td>
+              <td class="py-3.5 px-3 whitespace-nowrap">${formatContactCell(row.contact)}</td>
+              <td class="py-3.5 px-4 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">${formatINR(row.estimated)}</td>
+              <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                <div class="font-mono tabular-nums font-medium text-slate-800">${formatINR(row.advancePaid)}</div>
+                ${row.advanceMode && row.advanceMode !== "-" ? `<div class="text-[10px] text-slate-400">${escapeHtml(row.advanceMode)}</div>` : ""}
+              </td>
+              <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                <div class="font-mono tabular-nums font-medium text-slate-800">${formatINR(row.restAmount)}</div>
+                ${row.restMode && row.restMode !== "-" ? `<div class="text-[10px] text-slate-400">${escapeHtml(row.restMode)}</div>` : ""}
+              </td>
+              <td class="py-3.5 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap ${isVeg && isLinked ? "text-emerald-700" : "text-slate-900"}">
+                ${formatINR(row.effectiveFinalPayment)}
+              </td>
+              <td class="py-3.5 px-4 whitespace-nowrap">${getRemarkBadge(row.remark)}</td>
+              ${actionTd}
+            </tr>
+          `;
+        })
+        .join("");
+
+      // Footer Totals Row
+      const sumEst = filtered.reduce((s, r) => s + (Number(r.estimated) || 0), 0);
+      const sumAdv = filtered.reduce((s, r) => s + (Number(r.advancePaid) || 0), 0);
+      const sumRest = filtered.reduce((s, r) => s + (Number(r.restAmount) || 0), 0);
+      const sumFinal = filtered.reduce((s, r) => s + r.effectiveFinalPayment, 0);
+
+      document.getElementById("s1-tfoot").innerHTML = `
+        <tr>
+          <td colspan="5" class="py-3.5 px-4 font-sans font-bold text-xs uppercase tracking-wider text-slate-300">
+            Total (${filtered.length} records)
+          </td>
+          <td class="py-3.5 px-4 text-right tabular-nums">${formatINR(sumEst)}</td>
+          <td class="py-3.5 px-4 text-right tabular-nums text-sky-300">${formatINR(sumAdv)}</td>
+          <td class="py-3.5 px-4 text-right tabular-nums text-amber-300">${formatINR(sumRest)}</td>
+          <td class="py-3.5 px-4 text-right tabular-nums font-bold text-emerald-300">${formatINR(sumFinal)}</td>
+          <td colspan="${isEditMode ? 2 : 1}"></td>
+        </tr>
+      `;
+
+      lucide.createIcons({ root: tbody });
+    };
+
+    // --- Render Sheet2 Vegetables Table ---
+    window.sortSheet2 = function (key) {
+      if (s2Sort.key === key) {
+        s2Sort.direction = s2Sort.direction === "asc" ? "desc" : "asc";
+      } else {
+        s2Sort.key = key;
+        s2Sort.direction = key === "price" ? "desc" : "asc";
+      }
+      renderSheet2Table();
+    };
+
+    window.renderSheet2Table = function () {
+      const query = (document.getElementById("s2-search").value || "").toLowerCase().trim();
+      const totalVeg = getSheet2Total();
+
+      document.getElementById("badge-count-sheet2").textContent = appState.sheet2.length;
+      document.getElementById("s2-header-total").textContent = formatINR(totalVeg);
+
+      const s2ActionsTh = document.getElementById("s2-actions-th");
+      const s2AddCta = document.getElementById("s2-add-cta");
+      if (isEditMode) {
+        s2ActionsTh.classList.remove("hidden");
+        s2AddCta.classList.remove("hidden");
+      } else {
+        s2ActionsTh.classList.add("hidden");
+        s2AddCta.classList.add("hidden");
+      }
+
+      let items = [...appState.sheet2].filter((item) =>
+        !query || (item.name || "").toLowerCase().includes(query)
+      );
+
+      items.sort((a, b) => {
+        let va = s2Sort.key === "price" ? Number(a.price) || 0 : String(a.name || "").toLowerCase();
+        let vb = s2Sort.key === "price" ? Number(b.price) || 0 : String(b.name || "").toLowerCase();
+        if (va < vb) return s2Sort.direction === "asc" ? -1 : 1;
+        if (va > vb) return s2Sort.direction === "asc" ? 1 : -1;
+        return 0;
+      });
+
+      const tbody = document.getElementById("s2-tbody");
+      tbody.innerHTML = items
+        .map((item, index) => {
+          const price = Number(item.price) || 0;
+          const pct = totalVeg > 0 ? (price / totalVeg) * 100 : 0;
+
+          const actionTd = isEditMode
+            ? `<td class="py-3 px-4 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1">
+                  <button onclick="openVegModal('${item.id}')" title="Edit Item" class="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition cursor-pointer">
+                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                  </button>
+                  <button onclick="deleteSheet2Row('${item.id}')" title="Delete Item" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </td>`
+            : "";
+
+          return `
+            <tr class="hover:bg-slate-50/90 transition">
+              <td class="py-3 px-4 font-mono text-xs text-slate-400">${index + 1}</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">${escapeHtml(item.name)}</td>
+              <td class="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">${formatINR(price)}</td>
+              <td class="py-3 px-4">
+                <div class="flex items-center gap-2.5">
+                  <div class="flex-1 bg-slate-100 h-2 rounded-full overflow-hidden">
+                    <div class="bg-emerald-500 h-full rounded-full" style="width: ${pct.toFixed(1)}%"></div>
+                  </div>
+                  <span class="font-mono text-xs text-slate-500 w-12 text-right">${pct.toFixed(1)}%</span>
+                </div>
+              </td>
+              ${actionTd}
+            </tr>
+          `;
+        })
+        .join("");
+
+      const filteredSum = items.reduce((s, i) => s + (Number(i.price) || 0), 0);
+      document.getElementById("s2-tfoot").innerHTML = `
+        <tr>
+          <td colspan="2" class="py-3.5 px-4 font-sans font-bold text-xs uppercase tracking-wider text-emerald-200">
+            Total Vegetables &amp; Items (${items.length} items)
+          </td>
+          <td class="py-3.5 px-4 text-right tabular-nums font-bold text-emerald-300">${formatINR(filteredSum)}</td>
+          <td colspan="${isEditMode ? 2 : 1}" class="py-3.5 px-4 text-xs font-sans text-emerald-200/80">
+            100% accounted in Sheet2 sub-ledger
+          </td>
+        </tr>
+      `;
+
+      lucide.createIcons({ root: tbody });
+    };
+
+    // --- Organizer Mode & PIN Protection ---
+    window.handleModeToggle = function () {
+      if (isEditMode) {
+        setEditMode(false);
+        showToast("Returned to Public Read-Only View", "info");
+        return;
+      }
+
+      const savedPin = (appState.meta.organizerPin || "").trim();
+      if (savedPin) {
+        pinModalAction = "unlock";
+        document.getElementById("pin-modal-title").textContent = "Unlock Organizer Mode";
+        document.getElementById("pin-modal-desc").innerHTML =
+          'Enter the organizer PIN to unlock editing and Excel upload tools. (Default PIN: <strong class="font-mono text-slate-900">1234</strong>)';
+        document.getElementById("pin-submit-btn").textContent = "Unlock";
+        document.getElementById("pin-input").value = "";
+        openModal("pin-modal");
+        setTimeout(() => document.getElementById("pin-input").focus(), 50);
+      } else {
+        setEditMode(true);
+      }
+    };
+
+    function setEditMode(enabled) {
+      isEditMode = enabled;
+      const panel = document.getElementById("organizer-panel");
+      const btn = document.getElementById("toggle-mode-btn");
+      const btnText = document.getElementById("mode-btn-text");
+
+      if (enabled) {
+        panel.classList.remove("hidden");
+        btn.className =
+          "inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition shadow-xs cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700";
+        btnText.textContent = "Exit Upgrade Mode";
+        document.getElementById("mode-icon").setAttribute("data-lucide", "unlock");
+      } else {
+        panel.classList.add("hidden");
+        btn.className =
+          "inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition shadow-xs cursor-pointer bg-slate-900 text-white hover:bg-slate-800";
+        btnText.textContent = "Organizer / Upgrade Mode";
+        document.getElementById("mode-icon").setAttribute("data-lucide", "lock");
+      }
+      renderSheet1Table();
+      renderSheet2Table();
+      lucide.createIcons();
+    }
+
+    window.openPinSettingsModal = function () {
+      pinModalAction = "set";
+      document.getElementById("pin-modal-title").textContent = "Change Organizer PIN";
+      document.getElementById("pin-modal-desc").textContent =
+        "Set a new PIN to protect Organizer Mode (or leave blank to allow 1-click unlock).";
+      document.getElementById("pin-submit-btn").textContent = "Save PIN";
+      document.getElementById("pin-input").value = appState.meta.organizerPin || "";
+      openModal("pin-modal");
+    };
+
+    window.submitPinForm = async function (e) {
+      e.preventDefault();
+      const val = document.getElementById("pin-input").value.trim();
+      if (pinModalAction === "unlock") {
+        if (val === (appState.meta.organizerPin || "").trim()) {
+          closeModal("pin-modal");
+          setEditMode(true);
+          showToast("Organizer / Upgrade Mode unlocked!", "success");
+        } else {
+          showToast("Incorrect PIN. Default organizer PIN is 1234.", "error");
+        }
+      } else {
+        appState.meta.organizerPin = val;
+        closeModal("pin-modal");
+        await persistState(val ? "Organizer PIN updated!" : "PIN protection disabled.");
+      }
+    };
+
+    // --- Sheet1 Add / Edit / Delete ---
+    window.autoCalcFinalPayment = function () {
+      const autoCheck = document.getElementById("s1-auto-sum");
+      if (!autoCheck.checked) return;
+      const adv = parseFloat(document.getElementById("s1-advance").value) || 0;
+      const rest = parseFloat(document.getElementById("s1-rest").value) || 0;
+      document.getElementById("s1-final").value = adv + rest;
+    };
+
+    window.openExpenseModal = function (id = null) {
+      document.getElementById("edit-s1-id").value = id || "";
+      if (id) {
+        const row = appState.sheet1.find((r) => r.id === id);
+        if (!row) return;
+        document.getElementById("expense-modal-title").textContent = `Edit Row #${row.slNo}: ${row.purpose}`;
+        document.getElementById("s1-slno").value = row.slNo;
+        document.getElementById("s1-purpose").value = row.purpose;
+        document.getElementById("s1-qty").value = row.qtyCount || "-";
+        document.getElementById("s1-vendor").value = row.vendor || "-";
+        document.getElementById("s1-contact").value = row.contact || "-";
+        document.getElementById("s1-estimated").value = row.estimated || 0;
+        document.getElementById("s1-advance").value = row.advancePaid || 0;
+        document.getElementById("s1-adv-mode").value = row.advanceMode || "-";
+        document.getElementById("s1-rest").value = row.restAmount || 0;
+        document.getElementById("s1-rest-mode").value = row.restMode || "-";
+        document.getElementById("s1-final").value = row.finalPayment || 0;
+        document.getElementById("s1-remark").value = row.remark || "-";
+        document.getElementById("s1-auto-sum").checked =
+          (Number(row.advancePaid) || 0) + (Number(row.restAmount) || 0) === (Number(row.finalPayment) || 0);
+      } else {
+        const nextSl = appState.sheet1.reduce((m, r) => Math.max(m, Number(r.slNo) || 0), 0) + 1;
+        document.getElementById("expense-modal-title").textContent = "Add New Main Event Expenditure (Sheet1)";
+        document.getElementById("s1-slno").value = nextSl;
+        document.getElementById("s1-purpose").value = "";
+        document.getElementById("s1-qty").value = "-";
+        document.getElementById("s1-vendor").value = "";
+        document.getElementById("s1-contact").value = "-";
+        document.getElementById("s1-estimated").value = 0;
+        document.getElementById("s1-advance").value = 0;
+        document.getElementById("s1-adv-mode").value = "UPI";
+        document.getElementById("s1-rest").value = 0;
+        document.getElementById("s1-rest-mode").value = "UPI";
+        document.getElementById("s1-final").value = 0;
+        document.getElementById("s1-remark").value = "as expected";
+        document.getElementById("s1-auto-sum").checked = true;
+      }
+      openModal("expense-modal");
+    };
+
+    window.saveExpenseForm = async function (e) {
+      e.preventDefault();
+      const id = document.getElementById("edit-s1-id").value;
+      const purpose = document.getElementById("s1-purpose").value.trim();
+
+      const updatedRow = {
+        id: id || `s1-${Date.now()}`,
+        slNo: parseInt(document.getElementById("s1-slno").value, 10) || 1,
+        purpose,
+        sub: purpose,
+        qtyCount: document.getElementById("s1-qty").value.trim() || "-",
+        vendor: document.getElementById("s1-vendor").value.trim() || "-",
+        contact: document.getElementById("s1-contact").value.trim() || "-",
+        estimated: parseFloat(document.getElementById("s1-estimated").value) || 0,
+        advancePaid: parseFloat(document.getElementById("s1-advance").value) || 0,
+        advanceMode: document.getElementById("s1-adv-mode").value.trim() || "-",
+        restAmount: parseFloat(document.getElementById("s1-rest").value) || 0,
+        restMode: document.getElementById("s1-rest-mode").value.trim() || "-",
+        finalPayment: parseFloat(document.getElementById("s1-final").value) || 0,
+        remark: document.getElementById("s1-remark").value.trim() || "-",
+        isVegLinkedRow:
+          purpose.toLowerCase() === "vegitables" || purpose.toLowerCase() === "vegetables"
+      };
+
+      if (id) {
+        const idx = appState.sheet1.findIndex((r) => r.id === id);
+        if (idx !== -1) appState.sheet1[idx] = updatedRow;
+      } else {
+        appState.sheet1.push(updatedRow);
+      }
+
+      closeModal("expense-modal");
+      await persistState(id ? "Main ledger row updated!" : "New row added to Sheet1!");
+    };
+
+    window.deleteSheet1Row = function (id) {
+      const target = appState.sheet1.find((r) => r.id === id);
+      if (!target) return;
+      openConfirmDialog(
+        "Delete Main Ledger Row",
+        `Are you sure you want to remove "${target.purpose}" from Sheet1?`,
+        async () => {
+          appState.sheet1 = appState.sheet1.filter((r) => r.id !== id);
+          await persistState("Row removed from Sheet1.");
+        }
+      );
+    };
+
+    // --- Sheet2 Add / Edit / Delete ---
+    window.openVegModal = function (id = null) {
+      document.getElementById("edit-s2-id").value = id || "";
+      if (id) {
+        const item = appState.sheet2.find((i) => i.id === id);
+        if (!item) return;
+        document.getElementById("veg-modal-title").textContent = `Edit Vegetable Item: ${item.name}`;
+        document.getElementById("s2-name").value = item.name;
+        document.getElementById("s2-price").value = item.price;
+      } else {
+        document.getElementById("veg-modal-title").textContent = "Add Vegetable / Sub-Ledger Item (Sheet2)";
+        document.getElementById("s2-name").value = "";
+        document.getElementById("s2-price").value = "";
+      }
+      openModal("veg-modal");
+    };
+
+    window.saveVegForm = async function (e) {
+      e.preventDefault();
+      const id = document.getElementById("edit-s2-id").value;
+      const item = {
+        id: id || `s2-${Date.now()}`,
+        name: document.getElementById("s2-name").value.trim(),
+        price: parseFloat(document.getElementById("s2-price").value) || 0
+      };
+
+      if (id) {
+        const idx = appState.sheet2.findIndex((i) => i.id === id);
+        if (idx !== -1) appState.sheet2[idx] = item;
+      } else {
+        appState.sheet2.push(item);
+      }
+
+      closeModal("veg-modal");
+      await persistState(
+        `Sheet2 updated! Vegetables total is now ${formatINR(getSheet2Total())}.`
+      );
+    };
+
+    window.deleteSheet2Row = function (id) {
+      const target = appState.sheet2.find((i) => i.id === id);
+      if (!target) return;
+      openConfirmDialog(
+        "Delete Vegetable Item",
+        `Remove "${target.name}" (${formatINR(target.price)}) from Sheet2?`,
+        async () => {
+          appState.sheet2 = appState.sheet2.filter((i) => i.id !== id);
+          await persistState(`Removed "${target.name}". Sheet2 total updated.`);
+        }
+      );
+    };
+
+    // --- Excel Upload (.xlsx / .xls / .csv) & Multi-Sheet Export ---
+    const fileInput = document.getElementById("excel-file-input");
+    const dropZone = document.getElementById("drop-zone");
+
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) {
+        processUploadedWorkbook(e.target.files[0]);
+        e.target.value = "";
+      }
+    });
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("border-emerald-400", "bg-indigo-900/80");
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("border-emerald-400", "bg-indigo-900/80");
+    });
+
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("border-emerald-400", "bg-indigo-900/80");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        processUploadedWorkbook(e.dataTransfer.files[0]);
+      }
+    });
+
+    function parseNum(v) {
+      if (typeof v === "number") return v;
+      if (!v) return 0;
+      const n = parseFloat(String(v).replace(/[^0-9.-]+/g, ""));
+      return isNaN(n) ? 0 : n;
+    }
+
+    function processUploadedWorkbook(file) {
+      const reader = new FileReader();
+      reader.onload = function (evt) {
+        try {
+          const data = new Uint8Array(evt.target.result);
+          const wb = XLSX.read(data, { type: "array" });
+
+          // Parse Sheet1 (Main Event Expenditure)
+          const ws1 = wb.Sheets[wb.SheetNames[0]];
+          const rows1 = XLSX.utils.sheet_to_json(ws1, { defval: "" });
+
+          const parsedS1 = rows1
+            .filter((r) => {
+              const p = String(r["Purpose"] || r["purpose"] || Object.values(r)[1] || "").trim().toLowerCase();
+              return p && p !== "total" && p !== "grand total";
+            })
+            .map((r, idx) => {
+              const purpose = String(r["Purpose"] || r["purpose"] || "").trim();
+              return {
+                id: `s1-imp-${Date.now()}-${idx}`,
+                slNo: parseInt(r["S.l No"] || r["Sl No"] || r["SL No"] || idx + 1, 10) || idx + 1,
+                purpose,
+                sub: String(r["Sub"] || purpose).trim(),
+                qtyCount: String(r["Amount/Count"] || r["Qty/Count"] || r["Count"] || "-").trim() || "-",
+                vendor: String(r["Vendor / Assignee"] || r["Vendor"] || "-").trim() || "-",
+                contact: String(r["Contact"] || "-").trim() || "-",
+                estimated: parseNum(r["Estimated"] || r["Estimated / Discussed"]),
+                advancePaid: parseNum(r["Advance Paid"] || r["Advance"]),
+                advanceMode: String(r["Advance Mode"] || r["Mode"] || "-").trim() || "-",
+                restAmount: parseNum(r["Rest Amount"] || r["Rest"]),
+                restMode: String(r["Rest Mode"] || "-").trim() || "-",
+                finalPayment: parseNum(r["Final Payment"] || r["Final"]),
+                remark: String(r["Remark"] || r["Remarks"] || "-").trim() || "-",
+                isVegLinkedRow: purpose.toLowerCase() === "vegitables" || purpose.toLowerCase() === "vegetables"
+              };
+            });
+
+          // Parse Sheet2 if present (Vegetables Breakdown)
+          let parsedS2 = [];
+          if (wb.SheetNames.length > 1) {
+            const ws2 = wb.Sheets[wb.SheetNames[1]];
+            const rows2 = XLSX.utils.sheet_to_json(ws2, { defval: "" });
+            parsedS2 = rows2
+              .map((r, idx) => {
+                const keys = Object.keys(r);
+                const name = String(r["Item"] || r["Vegetable"] || r["Name"] || r[keys[0]] || "").trim();
+                const price = parseNum(r["Price"] || r["Amount"] || r["Expenditure"] || r[keys[1]]);
+                return { id: `s2-imp-${Date.now()}-${idx}`, name, price };
+              })
+              .filter((item) => item.name && item.name.toLowerCase() !== "total" && item.price > 0);
+          }
+
+          pendingImportData = { sheet1: parsedS1, sheet2: parsedS2 };
+          document.getElementById("import-file-name").textContent = file.name;
+          document.getElementById("import-s1-count").textContent = `${parsedS1.length} rows`;
+          document.getElementById("import-s2-count").textContent =
+            parsedS2.length > 0 ? `${parsedS2.length} items (${formatINR(parsedS2.reduce((s, x) => s + x.price, 0))})` : "Not present in file";
+          openModal("import-modal");
+        } catch (err) {
+          console.error(err);
+          showToast("Failed to parse Excel workbook. Please verify the file format.", "error");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    window.commitImportedData = async function (mode) {
+      if (!pendingImportData) return;
+
+      if (mode === "replace") {
+        if (pendingImportData.sheet1.length > 0) appState.sheet1 = pendingImportData.sheet1;
+        if (pendingImportData.sheet2.length > 0) appState.sheet2 = pendingImportData.sheet2;
+      } else {
+        appState.sheet1 = [...appState.sheet1, ...pendingImportData.sheet1];
+        if (pendingImportData.sheet2.length > 0) {
+          appState.sheet2 = [...appState.sheet2, ...pendingImportData.sheet2];
+        }
+      }
+
+      pendingImportData = null;
+      closeModal("import-modal");
+      await persistState(
+        mode === "replace" ? "Replaced dashboard with uploaded Excel workbook!" : "Merged uploaded rows into live ledger!"
+      );
+    };
+
+    window.exportToExcel = function () {
+      const effectiveRows = getEffectiveSheet1Rows();
+      const s1SheetData = effectiveRows.map((r) => ({
+        "S.l No": r.slNo,
+        Purpose: r.purpose,
+        "Amount/Count": r.qtyCount,
+        "Vendor / Assignee": r.vendor,
+        Contact: r.contact,
+        Estimated: Number(r.estimated) || 0,
+        "Advance Paid": Number(r.advancePaid) || 0,
+        "Advance Mode": r.advanceMode,
+        "Rest Amount": Number(r.restAmount) || 0,
+        "Rest Mode": r.restMode,
+        "Final Payment": r.effectiveFinalPayment,
+        Remark: r.remark
+      }));
+
+      const s2SheetData = appState.sheet2.map((v, idx) => ({
+        "S.l No": idx + 1,
+        "Vegetable / Item": v.name,
+        "Price (INR)": Number(v.price) || 0
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(s1SheetData), "Sheet1");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(s2SheetData), "Sheet2");
+
+      XLSX.writeFile(wb, `Event_Expenditure_Updated_${new Date().toISOString().split("T")[0]}.xlsx`);
+      showToast("Downloaded multi-sheet Event Expenditure (.xlsx)!", "success");
+    };
+
+    // --- Event Settings & Reset to Original Excel ---
+    window.openEventSettingsModal = function () {
+      document.getElementById("set-event-title").value = appState.meta.title || "";
+      document.getElementById("set-event-subtitle").value = appState.meta.subtitle || "";
+      openModal("settings-modal");
+    };
+
+    window.saveEventSettings = async function (e) {
+      e.preventDefault();
+      appState.meta.title = document.getElementById("set-event-title").value.trim();
+      appState.meta.subtitle = document.getElementById("set-event-subtitle").value.trim();
+      closeModal("settings-modal");
+      await persistState("Event portal title & subtitle updated!");
+    };
+
+    window.confirmResetOriginal = function () {
+      openConfirmDialog(
+        "Reset to Original Uploaded Excel",
+        "This will restore all 12 main records and 17 vegetable items back to the exact values in 'Event Expenditure.xlsx'. Continue?",
+        async () => {
+          const pin = appState.meta.organizerPin;
+          appState = structuredClone(ORIGINAL_EXCEL_DATA);
+          appState.meta.organizerPin = pin;
+          await persistState("Restored exact original 'Event Expenditure.xlsx' data!");
+        }
+      );
+    };
+
+    // --- Modal Helpers ---
+    window.openModal = function (id) {
+      document.getElementById(id).classList.remove("hidden");
+      lucide.createIcons();
+    };
+
+    window.closeModal = function (id) {
+      document.getElementById(id).classList.add("hidden");
+    };
+
+    function openConfirmDialog(title, message, onConfirm) {
+      document.getElementById("confirm-title").textContent = title;
+      document.getElementById("confirm-message").textContent = message;
+      document.getElementById("confirm-yes-btn").onclick = async () => {
+        closeModal("confirm-modal");
+        await onConfirm();
+      };
+      openModal("confirm-modal");
+    }
+
+    // Boot Application
+    window.addEventListener("DOMContentLoaded", () => {
+      renderAll();
+      initRealtimeBackend();
+    });
+  </script>
+</body>
+</html>
